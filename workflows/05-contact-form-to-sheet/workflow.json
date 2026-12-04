@@ -1,0 +1,214 @@
+{
+  "name": "Contact Form to Google Sheet",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## ⚙️ SETUP\n\n### 1️⃣ Google Sheet\nCreate a sheet named **Contact Form Submissions** with these headers in row 1 of **Sheet1**:\n`submitted_at | name | email | phone | subject | message`\nThen pick it in **Append to Google Sheet**.\n\n### 2️⃣ Customise the form (optional)\nOpen **Contact Form** to change the title, fields, dropdown options or thank-you message. If you rename or add a field, update the column mapping in the sheet node too.\n\n### 3️⃣ Test\nClick **Execute workflow**: a test form opens. Submit it and check a new row appears.\n\n### 4️⃣ Go live\n**Publish**, then share the **Production URL** from the **Contact Form** node (ends in `/form/contact`).",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      },
+      "id": "a3efab57-4437-41c7-bd71-14295e9fa737",
+      "name": "Sticky Note adddee89",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Contact Us",
+        "formDescription": "Have a question or want to work together? Send us a message and we'll get back to you soon.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Name",
+              "placeholder": "Your full name",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email",
+              "placeholder": "you@example.com",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Phone",
+              "placeholder": "Optional"
+            },
+            {
+              "fieldLabel": "Subject",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "General enquiry"
+                  },
+                  {
+                    "option": "Collaboration"
+                  },
+                  {
+                    "option": "Support"
+                  },
+                  {
+                    "option": "Other"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Message",
+              "fieldType": "textarea",
+              "placeholder": "How can we help?",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "appendAttribution": false,
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Thanks! Your message has been received. We'll reply within 1–2 working days."
+            }
+          },
+          "path": "contact"
+        }
+      },
+      "id": "f447cb98-1150-49f5-9982-e564fb8ba583",
+      "name": "Contact Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "ee01e3e4-378f-4d7f-8474-ec3b91fd6456"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Contact Form Submissions"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "submitted_at": "={{ $json.submittedAt }}",
+            "name": "={{ $json.Name.trim() }}",
+            "email": "={{ $json.Email.trim().toLowerCase() }}",
+            "phone": "={{ $json.Phone ?? \"\" }}",
+            "subject": "={{ $json.Subject }}",
+            "message": "={{ $json.Message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "submitted_at",
+              "displayName": "submitted_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "86f30bde-702c-416e-a6bf-75dc08bc5582",
+      "name": "Append to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        304,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Contact Form": {
+      "main": [
+        [
+          {
+            "node": "Append to Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

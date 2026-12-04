@@ -1,6 +1,6 @@
 # n8n Automation Workflows
 
-Ready-to-import [n8n](https://n8n.io) workflows for everyday automation: job hunting, lead qualification, weather alerts and news digests. Each workflow comes as a single JSON file you can import in under a minute, plus a short guide to connect your own accounts.
+Ready-to-import [n8n](https://n8n.io) workflows for everyday automation: job hunting, lead qualification, weather alerts, news digests and contact forms. Each workflow comes as a single JSON file you can import in under a minute, plus a short guide to connect your own accounts.
 
 No API keys, emails or spreadsheet IDs are included. You plug in your own.
 
@@ -12,6 +12,7 @@ No API keys, emails or spreadsheet IDs are included. You plug in your own.
 | 02 | [Lead Classification (Hot / Warm / Cold)](workflows/02-lead-classification-hot-warm-cold) | Receives leads via webhook, validates them, uses rules + AI to label Hot / Warm / Cold with a 1–10 score, logs to Sheets with a dashboard and emails Hot leads | On every new lead | Google Sheets, Gmail, OpenAI |
 | 03 | [Daily Rain Alert](workflows/03-daily-rain-alert) | Checks the next 24 h forecast for your cities and emails you only when rain is expected; logs every check | Daily, 7 AM | Google Sheets, Gmail, free OpenWeatherMap key |
 | 04 | [RSS News Digest](workflows/04-rss-news-digest) | Pulls TechCrunch, BBC Tech and The Verge, picks the 3 newest headlines you haven't seen and emails them | Daily, 8 AM | Google Sheets, Gmail |
+| 05 | [Contact Form to Google Sheet](workflows/05-contact-form-to-sheet) | Hosts a ready-made contact form (name, email, phone, subject, message) and saves every submission as a timestamped row in Google Sheets | On every submission | Google Sheets |
 
 Each folder has a `workflow.json` (the file you import) and a `README.md` with setup steps specific to that workflow.
 
