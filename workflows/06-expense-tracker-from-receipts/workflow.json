@@ -1,0 +1,630 @@
+{
+  "name": "Expense Tracker from Receipts (OCR to Google Sheets)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## ⚙️ SETUP\n\n### 1️⃣ OpenAI credential\nUsed twice: **OCR Receipt** (reads the photo) and **OpenAI Chat Model** (parses amount + category). Pick the same credential in both.\n\n### 2️⃣ Google Sheet\nCreate a sheet named **Expenses** with these headers in row 1 of **Sheet1**:\n`logged_at | receipt_date | month | merchant | category | amount | currency | tax | payment_method | items | note | needs_review | file_name`\nThen pick it in **Save to Expenses Sheet**.\n\n### 3️⃣ Categories & currency (optional)\nEdit the `SETTINGS` block at the top of **Prepare Receipt**.\n\n### 4️⃣ Test\nClick **Execute workflow** → upload a receipt photo → check the new row.\n\n### 5️⃣ Go live\n**Publish**, then bookmark the **Production URL** of **Upload Receipt** (ends in `/form/receipt`) on your phone.",
+        "height": 640,
+        "width": 480,
+        "color": 4
+      },
+      "id": "80abd84f-dc3d-4431-97ca-f150be670eb8",
+      "name": "Sticky Note Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 🔍 Step 1: OCR\nOpenAI vision transcribes every line of the receipt. Non-receipts are rejected.",
+        "height": 160,
+        "width": 560,
+        "color": 7
+      },
+      "id": "40f5b115-b400-45a0-b644-1e1ce2debe29",
+      "name": "Sticky Note OCR",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        380,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 🧾 Step 2: Parse & save\nAI pulls merchant, date, total, tax and category; code checks the values and flags anything doubtful before it goes into the sheet.",
+        "height": 160,
+        "width": 700,
+        "color": 7
+      },
+      "id": "62849197-3d1c-42ae-919c-aa93bc07f7f7",
+      "name": "Sticky Note Parse",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Add an Expense",
+        "formDescription": "Snap or upload a photo of your receipt. The amount, date, shop and category are read automatically and saved to your expense sheet.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Receipt Photo",
+              "fieldName": "receipt",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".jpg,.jpeg,.png,.webp",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Paid With",
+              "fieldName": "payment_method",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "UPI"
+                  },
+                  {
+                    "option": "Card"
+                  },
+                  {
+                    "option": "Cash"
+                  },
+                  {
+                    "option": "Net Banking"
+                  },
+                  {
+                    "option": "Other"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Note",
+              "fieldName": "note",
+              "placeholder": "Optional, e.g. team lunch, client meeting"
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Save Expense",
+          "path": "receipt"
+        }
+      },
+      "id": "8c1ec2aa-7051-474e-a80e-92f19efad14f",
+      "name": "Upload Receipt",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "55a8a24f-decf-4ea9-9476-0f2c02b7d054"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ================== EDIT HERE ==================\nconst SETTINGS = {\n  defaultCurrency: 'INR',          // used when the receipt shows no currency\n  categories: [\n    'Food & Dining', 'Groceries', 'Transport', 'Fuel', 'Shopping',\n    'Bills & Utilities', 'Health', 'Entertainment', 'Travel',\n    'Education', 'Office & Business', 'Other'\n  ],\n  maxFileMB: 20,                   // OpenAI vision accepts up to 20 MB\n};\n// ===============================================\n\nconst item = $input.first();\nconst binKeys = Object.keys(item.binary || {});\nif (binKeys.length === 0) {\n  throw new Error('No receipt photo was uploaded.');\n}\nconst file = item.binary[binKeys[0]];\nconst mime = (file.mimeType || '').toLowerCase();\nif (!mime.startsWith('image/')) {\n  throw new Error(`Please upload a photo (JPG, PNG or WEBP). Got: ${mime || 'unknown type'}`);\n}\nconst sizeBytes = Number(file.fileSize ? String(file.fileSize).replace(/[^0-9.]/g, '') : 0)\n  * (/mb/i.test(String(file.fileSize)) ? 1024 * 1024 : /kb/i.test(String(file.fileSize)) ? 1024 : 1);\nif (sizeBytes && sizeBytes > SETTINGS.maxFileMB * 1024 * 1024) {\n  throw new Error(`Photo is larger than ${SETTINGS.maxFileMB} MB. Please upload a smaller image.`);\n}\n\nconst j = item.json;\nreturn [{\n  json: {\n    submittedAt: j.submittedAt || new Date().toISOString(),\n    paymentMethod: j.payment_method || '',\n    note: (j.note || '').trim(),\n    fileName: file.fileName || 'receipt',\n    defaultCurrency: SETTINGS.defaultCurrency,\n    categories: SETTINGS.categories,\n  },\n  binary: { receipt: file },\n}];\n"
+      },
+      "id": "d6d540a0-ea11-4f05-b249-9a3745917f13",
+      "name": "Prepare Receipt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "GPT-5-MINI"
+        },
+        "text": "You are an OCR engine. Transcribe ALL text printed on this receipt exactly as it appears, top to bottom, one line per printed line. Keep every number, currency symbol, date and the shop name. Do not summarise, translate or correct anything. If the image is not a receipt, bill or invoice, reply with exactly: NOT_A_RECEIPT",
+        "inputType": "base64",
+        "binaryPropertyName": "receipt",
+        "simplify": false,
+        "options": {
+          "detail": "high",
+          "maxTokens": 4000
+        }
+      },
+      "id": "e0cfb651-c32b-4fa7-99f6-9b1440b27587",
+      "name": "OCR Receipt",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pull the transcribed text out of the OpenAI Responses API output\nconst out = $json.output || [];\nconst msg = out.find(o => o.type === 'message');\nconst part = (msg?.content || []).find(c => c.type === 'output_text');\nlet text = (part?.text || '').replace(/^```[a-z]*\\s*/i, '').replace(/```\\s*$/, '').trim();\n\nconst isReceipt = text.length > 0 && !/^NOT_A_RECEIPT/i.test(text);\nreturn [{ json: { ocrText: text, isReceipt } }];\n"
+      },
+      "id": "0bdab2cc-cea4-4c17-89ad-4ebdf2287c6d",
+      "name": "Get OCR Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6c7e7603-a4f3-4550-82d0-796679fa87bc",
+              "leftValue": "={{ $json.isReceipt }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "77bbc0e4-910c-4996-b39f-fe85e733965e",
+      "name": "Is it a Receipt?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.ocrText }}",
+        "schemaType": "fromAttributes",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "merchant",
+              "type": "string",
+              "description": "Shop, restaurant or company name printed at the top of the receipt."
+            },
+            {
+              "name": "date",
+              "type": "string",
+              "description": "Purchase date in YYYY-MM-DD format. Empty if not printed."
+            },
+            {
+              "name": "total_amount",
+              "type": "number",
+              "required": true,
+              "description": "Final total paid, after tax and discounts. Number only."
+            },
+            {
+              "name": "tax_amount",
+              "type": "number",
+              "description": "Total tax (GST/CGST+SGST/VAT) if shown. Number only."
+            },
+            {
+              "name": "currency",
+              "type": "string",
+              "description": "3-letter ISO currency code, e.g. INR, USD, AED."
+            },
+            {
+              "name": "category",
+              "type": "string",
+              "required": true,
+              "description": "Exactly one spending category from the allowed list in the instructions."
+            },
+            {
+              "name": "payment_method",
+              "type": "string",
+              "description": "How it was paid if printed: UPI, Card, Cash, Net Banking or Other."
+            },
+            {
+              "name": "items_summary",
+              "type": "string",
+              "description": "Short list of the main items bought, max 12 words."
+            }
+          ]
+        },
+        "options": {
+          "systemPromptTemplate": "=You are an expense-tracking assistant. You receive the OCR text of ONE shop receipt, bill or invoice. Extract the fields exactly as described.\n\nRules:\n- total_amount = the FINAL amount paid (Grand Total / Net Amount / Total / Amount Paid), after tax and discounts. Ignore subtotals, item prices, change returned and cash tendered.\n- Numbers only for amounts: no currency symbols or commas.\n- date = the purchase date in YYYY-MM-DD. Indian receipts usually print DD/MM/YYYY, so 05/03/2026 is 2026-03-05. Leave empty if there is no date.\n- currency = 3-letter ISO code (₹/Rs/INR -> INR, $ -> USD, AED, EUR...). Leave empty if unclear.\n- category = exactly one of: {{ $('Prepare Receipt').first().json.categories.join(', ') }}. Pick the closest match; use Other if none fits.\n- If a field is not on the receipt, leave it empty. Never invent values."
+        }
+      },
+      "id": "ceffaa42-d0e6-4981-8b7b-504a7503d67b",
+      "name": "Parse Amount & Category",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        1260,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "options": {
+          "reasoningEffort": "low"
+        }
+      },
+      "id": "3a45a055-6ba8-4427-98d8-385791faa06a",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1260,
+        180
+      ],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const prep = $('Prepare Receipt').first().json;\nconst p = $json.output || {};\n\nconst toNum = v => {\n  if (v === null || v === undefined || v === '') return null;\n  if (typeof v === 'number') return Math.round(v * 100) / 100;\n  const m = String(v).replace(/,/g, '').match(/-?\\d+(\\.\\d+)?/);\n  return m ? Math.round(Number(m[0]) * 100) / 100 : null;\n};\n\n// Amount\nconst amount = toNum(p.total_amount);\nconst tax = toNum(p.tax_amount);\n\n// Category must be one of the allowed list\nconst cats = prep.categories;\nlet category = String(p.category || '').trim();\nconst match = cats.find(c => c.toLowerCase() === category.toLowerCase());\ncategory = match || 'Other';\n\n// Date: accept YYYY-MM-DD only, otherwise fall back to the upload date\nconst submitted = DateTime.fromISO(prep.submittedAt);\nlet receiptDate = DateTime.fromISO(String(p.date || ''));\nlet dateGuessed = false;\nif (!receiptDate.isValid || receiptDate > DateTime.now().plus({ days: 1 }) || receiptDate.year < 2000) {\n  receiptDate = submitted.isValid ? submitted : DateTime.now();\n  dateGuessed = true;\n}\n\n// Currency\nlet currency = String(p.currency || '').trim().toUpperCase();\nif (!/^[A-Z]{3}$/.test(currency)) currency = prep.defaultCurrency;\n\n// Payment method: what the user picked wins over what the receipt says\nconst paymentMethod = prep.paymentMethod || p.payment_method || 'Unknown';\n\nconst reviewReasons = [];\nif (!amount || amount <= 0) reviewReasons.push('amount not found');\nif (dateGuessed) reviewReasons.push('date not found, used upload date');\nif (!p.merchant) reviewReasons.push('merchant not found');\n\nreturn [{\n  json: {\n    logged_at: submitted.isValid ? submitted.toFormat('yyyy-MM-dd HH:mm') : prep.submittedAt,\n    receipt_date: receiptDate.toFormat('yyyy-MM-dd'),\n    month: receiptDate.toFormat('yyyy-MM'),\n    merchant: (p.merchant || 'Unknown').trim(),\n    category,\n    amount: amount ?? 0,\n    currency,\n    tax: tax ?? '',\n    payment_method: paymentMethod,\n    items: (p.items_summary || '').trim(),\n    note: prep.note,\n    needs_review: reviewReasons.length ? 'YES: ' + reviewReasons.join('; ') : 'no',\n    file_name: prep.fileName,\n  },\n}];\n"
+      },
+      "id": "48a8c0f7-1975-4ef6-bb2c-d88b7b22131d",
+      "name": "Validate & Clean",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Expenses"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "logged_at": "={{ $json.logged_at }}",
+            "receipt_date": "={{ $json.receipt_date }}",
+            "month": "={{ $json.month }}",
+            "merchant": "={{ $json.merchant }}",
+            "category": "={{ $json.category }}",
+            "amount": "={{ $json.amount }}",
+            "currency": "={{ $json.currency }}",
+            "tax": "={{ $json.tax }}",
+            "payment_method": "={{ $json.payment_method }}",
+            "items": "={{ $json.items }}",
+            "note": "={{ $json.note }}",
+            "needs_review": "={{ $json.needs_review }}",
+            "file_name": "={{ $json.file_name }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "logged_at",
+              "displayName": "logged_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "receipt_date",
+              "displayName": "receipt_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "month",
+              "displayName": "month",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "merchant",
+              "displayName": "merchant",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tax",
+              "displayName": "tax",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "payment_method",
+              "displayName": "payment_method",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "items",
+              "displayName": "items",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "needs_review",
+              "displayName": "needs_review",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "58bca147-ae6f-42ab-96a5-63453455cb01",
+      "name": "Save to Expenses Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1780,
+        -60
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "✅ Expense saved",
+        "completionMessage": "={{ $('Validate & Clean').first().json.currency }} {{ $('Validate & Clean').first().json.amount }} at {{ $('Validate & Clean').first().json.merchant }} on {{ $('Validate & Clean').first().json.receipt_date }}, filed under {{ $('Validate & Clean').first().json.category }}.{{ $('Validate & Clean').first().json.needs_review !== 'no' ? ' ⚠️ Please check this row in your sheet: ' + $('Validate & Clean').first().json.needs_review.replace('YES: ', '') + '.' : '' }}"
+      },
+      "id": "491ed976-dd18-490e-8ac0-e11ae6e43689",
+      "name": "Show Saved Expense",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        2000,
+        -60
+      ],
+      "webhookId": "9e22abf8-8717-41bb-9ab5-ce07f7b99fa3"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "🤔 That doesn't look like a receipt",
+        "completionMessage": "Nothing was saved. Please upload a clear, well-lit photo of a bill, receipt or invoice and try again."
+      },
+      "id": "fa07fc13-91cb-4415-afd4-c5dd4fad8ab5",
+      "name": "Not a Receipt",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1260,
+        380
+      ],
+      "webhookId": "b092abec-6a5c-4eda-b2c6-6c8ca85b4f34"
+    }
+  ],
+  "connections": {
+    "Upload Receipt": {
+      "main": [
+        [
+          {
+            "node": "Prepare Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Receipt": {
+      "main": [
+        [
+          {
+            "node": "OCR Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR Receipt": {
+      "main": [
+        [
+          {
+            "node": "Get OCR Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get OCR Text": {
+      "main": [
+        [
+          {
+            "node": "Is it a Receipt?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it a Receipt?": {
+      "main": [
+        [
+          {
+            "node": "Parse Amount & Category",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not a Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Parse Amount & Category",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Amount & Category": {
+      "main": [
+        [
+          {
+            "node": "Validate & Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Clean": {
+      "main": [
+        [
+          {
+            "node": "Save to Expenses Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Expenses Sheet": {
+      "main": [
+        [
+          {
+            "node": "Show Saved Expense",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
