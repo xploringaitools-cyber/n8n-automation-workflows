@@ -1,0 +1,553 @@
+{
+  "name": "RSS News Digest - Daily Top 3 Headlines",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "c25a05cd-62a0-4f3b-9c4b-871d56b9571b",
+      "name": "Every Day at 8 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://techcrunch.com/feed/",
+        "options": {}
+      },
+      "id": "edb8120c-dcc7-4927-90f6-03e97e49f9a4",
+      "name": "RSS - TechCrunch",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        48
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+        "options": {}
+      },
+      "id": "e5731285-ec79-4c65-9245-39072d1f98ee",
+      "name": "RSS - BBC Technology",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        240
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://www.theverge.com/rss/index.xml",
+        "options": {}
+      },
+      "id": "133ba195-541a-403e-bc4f-044c7dcc2631",
+      "name": "RSS - The Verge",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        432
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "id": "ef7baa1d-e748-4cca-86a2-c3dd4a897576",
+      "name": "Test Manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "73a3d8a0-7d2e-4799-b63c-655da5a6c730",
+      "name": "Merge Feeds",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        448,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Your Google Sheet"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "2f8bdf0b-c5ed-40c8-b81c-09ca61180383",
+      "name": "Get Sent Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        240
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge results from all feeds, drop failed/empty items,\n// remove duplicates + already-sent links, and sort newest first.\nconst FEEDS = [\n  { name: 'TechCrunch', match: 'techcrunch.com' },\n  { name: 'BBC Technology', match: 'bbc.' },\n  { name: 'The Verge', match: 'theverge.com' },\n];\n\nconst feedItems = $('Merge Feeds').all();\nlet sentRows = [];\ntry { sentRows = $('Get Sent Log').all(); } catch (e) { sentRows = []; }\nconst sentLinks = new Set(\n  sentRows.map(r => String(r.json.link || '').trim()).filter(Boolean)\n);\n\nconst stripHtml = (s) => String(s || '')\n  .replace(/<[^>]*>/g, ' ')\n  .replace(/&nbsp;/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nconst seen = new Set();\nconst articles = [];\nfor (const item of feedItems) {\n  const j = item.json;\n  // Items produced by a failed RSS node carry an \"error\" field and no link\n  if (j.error || !j.link || !j.title) continue;\n  const link = String(j.link).trim();\n  if (seen.has(link) || sentLinks.has(link)) continue;\n  seen.add(link);\n\n  const feed = FEEDS.find(f => link.includes(f.match));\n  let summary = stripHtml(j.contentSnippet || j.content || j.description || '');\n  if (summary.length > 200) summary = summary.slice(0, 197).trim() + '...';\n\n  articles.push({\n    title: stripHtml(j.title),\n    link,\n    summary: summary || 'No description available.',\n    source: feed ? feed.name : 'News',\n    publishedAt: j.isoDate || j.pubDate || '',\n  });\n}\n\n// Feeds that returned nothing usable = unreachable or empty\nconst allLinks = feedItems.map(i => String(i.json.link || ''));\nconst failedFeeds = FEEDS\n  .filter(f => !allLinks.some(l => l.includes(f.match)))\n  .map(f => f.name);\n\narticles.sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0));\n\n// Always return at least one item so the rest of the workflow still runs\nif (articles.length === 0) {\n  return [{ json: { _empty: true, failedFeeds } }];\n}\nreturn articles.map(a => ({ json: { ...a, failedFeeds } }));\n"
+      },
+      "id": "066d16ff-2bcb-4b5e-b33e-4fc2af972c38",
+      "name": "Clean, Dedupe & Sort",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "maxItems": 3
+      },
+      "id": "3e512462-0187-49b1-9be0-304eade45edf",
+      "name": "Limit Top 3",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build one email (HTML) + one Telegram message from the top headlines.\n// Works for 0, 1, 2 or 3 items.\nconst all = $input.all().map(i => i.json);\nconst headlines = all.filter(j => !j._empty);\nconst failedFeeds = (all[0] && all[0].failedFeeds) || [];\n\nconst esc = (s) => String(s || '')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n\nconst dateLabel = new Date().toLocaleDateString('en-IN', {\n  weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata',\n});\n\nconst count = headlines.length;\nconst shortNote = count > 0 && count < 3\n  ? `<p><i>Only ${count} new headline${count === 1 ? '' : 's'} available today.</i></p>`\n  : '';\nconst feedWarning = failedFeeds.length\n  ? `<p style=\"color:#b45309\">⚠️ Could not fetch: ${esc(failedFeeds.join(', '))}</p>`\n  : '';\n\nconst listHtml = headlines.map(h => `\n  <li style=\"margin-bottom:14px\">\n    <a href=\"${esc(h.link)}\" style=\"font-weight:bold;color:#1d4ed8;text-decoration:none\">${esc(h.title)}</a>\n    <span style=\"color:#6b7280\"> — ${esc(h.source)}</span><br>\n    <span style=\"color:#374151\">${esc(h.summary)}</span>\n  </li>`).join('');\n\nconst html = `\n<div style=\"font-family:Arial,sans-serif;max-width:600px\">\n  <h2>📰 Top ${count} Headlines — ${esc(dateLabel)}</h2>\n  ${shortNote}\n  <ol>${listHtml}</ol>\n  ${feedWarning}\n  <p style=\"color:#9ca3af;font-size:12px\">Sent automatically by n8n</p>\n</div>`;\n\n// Telegram (parse_mode = HTML)\nconst tgLines = headlines.map((h, i) =>\n  `<b>${i + 1}. ${esc(h.title)}</b> <i>(${esc(h.source)})</i>\\n${esc(h.summary)}\\n<a href=\"${esc(h.link)}\">Read more →</a>`\n);\nlet telegramText = `📰 <b>Top ${count} Headlines — ${esc(dateLabel)}</b>\\n\\n` + tgLines.join('\\n\\n');\nif (count > 0 && count < 3) telegramText += `\\n\\n<i>Only ${count} new headline(s) today.</i>`;\nif (failedFeeds.length) telegramText += `\\n\\n⚠️ Could not fetch: ${esc(failedFeeds.join(', '))}`;\n\n// Alert text used when there is nothing to send\nconst alertHtml = failedFeeds.length\n  ? `<p>No headlines were sent today.</p><p>⚠️ These feeds were unreachable or returned no items: <b>${esc(failedFeeds.join(', '))}</b></p>`\n  : `<p>No new headlines today — every article in the feeds was already sent earlier.</p>`;\n\nreturn [{\n  json: {\n    count,\n    subject: `📰 Your Morning Headlines — ${dateLabel}`,\n    html,\n    telegramText,\n    alertHtml,\n    failedFeeds,\n  },\n}];\n"
+      },
+      "id": "9a3f5315-adcd-41c8-a3b4-e8a74e320266",
+      "name": "Format Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "55c76011-9258-4d89-89fb-5b3e05cfa24a",
+              "leftValue": "={{ $json.count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d13dea01-66f8-48b8-a85e-1675b2ac910e",
+      "name": "Any Headlines?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "your-email@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "5de72f03-19ce-4f2e-a71a-74a6a3cb4f76",
+      "name": "Send Headlines Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1792,
+        48
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per headline that was just sent -> Google Sheet log\nconst sentAt = new Date().toISOString();\nreturn $('Limit Top 3').all()\n  .filter(i => !i.json._empty)\n  .map(i => ({\n    json: {\n      date_sent: sentAt,\n      title: i.json.title,\n      link: i.json.link,\n      source: i.json.source,\n      published_at: i.json.publishedAt,\n    },\n  }));\n"
+      },
+      "id": "8c7580b2-da62-4108-b6ff-50cd450bc59e",
+      "name": "Prepare Log Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Your Google Sheet"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "date_sent",
+              "displayName": "date_sent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "link",
+              "displayName": "link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "published_at",
+              "displayName": "published_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "c9d2bdfa-0a6c-4a65-bcfb-60533ed12481",
+      "name": "Log to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2240,
+        48
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "your-email@example.com",
+        "subject": "⚠️ RSS Digest: no headlines sent today",
+        "message": "={{ $json.alertHtml }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "1337c96f-a870-4d25-ab11-6ed531a408f7",
+      "name": "Send Alert Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1792,
+        432
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ⚙️ SETUP GUIDE\n\n### 1️⃣ Google Sheet (duplicate log)\n- Create a new Google Sheet\n- Keep the first tab named **Sheet1**\n- Add these headers in row 1:\n  `date_sent | title | link | source | published_at`\n- Paste the sheet URL into:\n  **Get Sent Log** + **Log to Google Sheet**\n- Connect your Google Sheets account (OAuth)\n\n### 2️⃣ Gmail\n- Open **Send Headlines Email** + **Send Alert Email**\n- Connect your Gmail account (OAuth)\n- Replace `your-email@example.com` with your email\n\n### 3️⃣ Test\n- Click **Test workflow**\n- ✅ Run 1 → email with the top 3 headlines\n- ✅ Run 2 → newer headlines, or the \"no new headlines\" alert (the duplicate check is working)\n- Check the sheet for the new rows\n\n### 4️⃣ Go live\n- Set your timezone in **Workflow settings**\n- Toggle the workflow **Active**\n- It runs daily at **8:00 AM**",
+        "height": 704,
+        "width": 640
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -992,
+        -656
+      ],
+      "typeVersion": 1,
+      "id": "718598c3-7ec3-47f5-8606-cc2967006817",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Every Day at 8 AM": {
+      "main": [
+        [
+          {
+            "node": "RSS - TechCrunch",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS - BBC Technology",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS - The Verge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS - TechCrunch": {
+      "main": [
+        [
+          {
+            "node": "Merge Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS - BBC Technology": {
+      "main": [
+        [
+          {
+            "node": "Merge Feeds",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "RSS - The Verge": {
+      "main": [
+        [
+          {
+            "node": "Merge Feeds",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Test Manually": {
+      "main": [
+        [
+          {
+            "node": "RSS - TechCrunch",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS - BBC Technology",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS - The Verge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Feeds": {
+      "main": [
+        [
+          {
+            "node": "Get Sent Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Sent Log": {
+      "main": [
+        [
+          {
+            "node": "Clean, Dedupe & Sort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean, Dedupe & Sort": {
+      "main": [
+        [
+          {
+            "node": "Limit Top 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit Top 3": {
+      "main": [
+        [
+          {
+            "node": "Format Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Message": {
+      "main": [
+        [
+          {
+            "node": "Any Headlines?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Headlines?": {
+      "main": [
+        [
+          {
+            "node": "Send Headlines Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Headlines Email": {
+      "main": [
+        [
+          {
+            "node": "Prepare Log Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Log Rows": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

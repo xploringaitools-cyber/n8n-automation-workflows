@@ -1,0 +1,1239 @@
+{
+  "name": "Lead Classification Workflow (Hot / Warm / Cold)",
+  "nodes": [
+    {
+      "id": "0d9bb833-ea70-44c9-9499-7084dd13b9ba",
+      "name": "Sticky Note 038fb4c9",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -400
+      ],
+      "parameters": {
+        "content": "## Lead Classification Workflow\n**Inputs:** POST JSON to the webhook (`/lead-intake`) – one lead `{name,email,phone,budget,notes}`, an array of leads, or `{ \"leads\": [...] }`. Or click **Test with Sample Leads** (8 edge-case leads).\n\n**Rules (edit the \"Classification Rules\" node):**\n- 🔥 Hot: budget > 50,000 OR notes contain urgent/immediate/asap OR AI says high intent + high urgency\n- 🌤 Warm: budget 10,000–50,000\n- 🧊 Cold: budget < 10,000, missing/invalid budget, or missing name / valid email\n\n**Outputs:** Leads tab (one row per lead with Category + 1-10 score), Dashboard tab (counts per category), Gmail alert for every Hot lead.",
+        "color": 4,
+        "width": 620,
+        "height": 340
+      }
+    },
+    {
+      "id": "7c40867d-4a2d-4cfa-9ea3-899831373bc5",
+      "name": "Receive Lead (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "responseMode": "onReceived",
+        "options": {
+          "responseData": "{\"status\":\"received\",\"message\":\"Lead accepted for classification\"}"
+        }
+      },
+      "webhookId": "e077e923-03d7-4786-8cc1-40291765036e"
+    },
+    {
+      "id": "90076ec3-27c1-4fee-a90a-0e9cd6f27291",
+      "name": "Classification Rules (Edit Here)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        120
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rule-hot",
+              "name": "rule_hotBudget",
+              "value": 50000,
+              "type": "number"
+            },
+            {
+              "id": "rule-warm",
+              "name": "rule_warmBudget",
+              "value": 10000,
+              "type": "number"
+            },
+            {
+              "id": "rule-kw",
+              "name": "rule_hotKeywords",
+              "value": "urgent,immediate,immediately,asap,right away",
+              "type": "string"
+            },
+            {
+              "id": "rule-email",
+              "name": "rule_alertEmail",
+              "value": "your-email@example.com",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "acaec966-b1db-475c-8e61-8f4c4537bd9b",
+      "name": "Test with Sample Leads",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        260
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3925ab80-dbe7-48e9-921d-8d51c35c967e",
+      "name": "Sample Test Leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        260
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 8 test leads covering every rule and edge case\nconst leads = [\n  { name: 'Rahul Sharma', email: 'rahul.sharma@example.com', phone: '+91 98765 43210', budget: 75000, notes: 'Looking for a complete CRM and WhatsApp automation setup for our sales team.' },\n  { name: 'Priya Mehta', email: 'priya@example.com', phone: '9822012345', budget: '25,000', notes: 'This is urgent - can we start immediately? Our launch is next week.' },\n  { name: 'Amit Verma', email: 'amit.verma@example.com', phone: '9123456780', budget: 30000, notes: 'Exploring options for next quarter, would like a proposal.' },\n  { name: 'Sneha Iyer', email: 'sneha.iyer@example.com', phone: '9988776655', budget: 5000, notes: 'Just curious about your pricing.' },\n  { name: 'Karan Patel', email: 'karan.p@example.com', phone: '9000011111', budget: '', notes: 'Interested in a demo sometime.' },\n  { name: '', email: 'not-an-email', phone: '12', budget: 60000, notes: '' },\n  { name: 'Neha Gupta', email: 'neha@example.com', phone: '+91 90040 12345', budget: '₹45k', notes: 'Board has approved the spend and we want to sign the contract this week.' },\n  { name: 'Vikram Singh', email: 'vikram.singh@example.com', phone: '9812345678', budget: 'abc', notes: 'Send me a brochure.' }\n];\nreturn leads.map(l => ({ json: { ...l, source: 'manual-test' } }));"
+      }
+    },
+    {
+      "id": "aaae8216-6560-439f-81cc-526fe6a69d30",
+      "name": "Normalize & Validate Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        120
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Cleans every incoming lead and flags data problems (edge cases)\nconst cfg = $('Classification Rules (Edit Here)').first().json;\nconst keywords = String(cfg.rule_hotKeywords || '').split(',').map(k => k.trim().toLowerCase()).filter(Boolean);\n\nconst clean = v => (v === undefined || v === null) ? '' : String(v).trim();\n\n// Accepts 75000, \"75,000\", \"₹75k\", \"2 lakh\", \"1.5L\", \"$900\"\nfunction parseBudget(v) {\n  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;\n  let s = clean(v).toLowerCase();\n  if (!s) return null;\n  s = s.replace(/₹|rs\\.?|inr|\\$|usd|,|\\s/g, '');\n  let mult = 1;\n  if (/(crore|cr)$/.test(s)) { mult = 10000000; s = s.replace(/(crore|cr)$/, ''); }\n  else if (/(lakhs|lakh|lacs|lac|l)$/.test(s)) { mult = 100000; s = s.replace(/(lakhs|lakh|lacs|lac|l)$/, ''); }\n  else if (/k$/.test(s)) { mult = 1000; s = s.slice(0, -1); }\n  if (s === '') return NaN;\n  const n = Number(s);\n  return Number.isFinite(n) ? Math.round(n * mult) : NaN;\n}\n\nconst out = [];\nlet idx = 0;\nfor (const item of $input.all()) {\n  const src = item.json.body !== undefined ? item.json.body : item.json;\n  const list = Array.isArray(src) ? src : (Array.isArray(src.leads) ? src.leads : [src]);\n  for (const raw of list) {\n    idx++;\n    const name = clean(raw.name);\n    const email = clean(raw.email).toLowerCase();\n    const phoneRaw = clean(raw.phone);\n    const phoneDigits = phoneRaw.replace(/\\D/g, '');\n    const notes = clean(raw.notes);\n    const parsed = parseBudget(raw.budget);\n\n    let budget = null;\n    let budgetStatus = 'valid';\n    if (parsed === null) budgetStatus = 'missing';\n    else if (Number.isNaN(parsed) || parsed < 0) budgetStatus = 'invalid';\n    else budget = parsed;\n\n    const emailValid = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email);\n    const phoneValid = phoneDigits.length >= 10 && phoneDigits.length <= 15;\n\n    const issues = [];\n    if (!name) issues.push('name missing');\n    if (!email) issues.push('email missing'); else if (!emailValid) issues.push('email invalid');\n    if (!phoneRaw) issues.push('phone missing'); else if (!phoneValid) issues.push('phone invalid');\n    if (budgetStatus === 'missing') issues.push('budget missing');\n    if (budgetStatus === 'invalid') issues.push('budget invalid (' + clean(raw.budget) + ')');\n    if (!notes) issues.push('notes empty');\n\n    const notesLower = notes.toLowerCase();\n    const matched = keywords.filter(k => notesLower.includes(k));\n\n    out.push({ json: {\n      leadId: 'LEAD-' + Date.now().toString(36).toUpperCase() + '-' + idx,\n      receivedAt: new Date().toISOString(),\n      source: clean(raw.source) || 'webhook',\n      name: name,\n      email: email,\n      phone: phoneRaw,\n      budget: budget,\n      budgetRaw: clean(raw.budget),\n      budgetStatus: budgetStatus,\n      notes: notes,\n      emailValid: emailValid,\n      phoneValid: phoneValid,\n      hasCriticalFields: Boolean(name) && emailValid,\n      hasUrgentKeyword: matched.length > 0,\n      matchedKeywords: matched.join(', '),\n      dataIssues: issues.length ? issues.join('; ') : 'none'\n    }});\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "e39f88f2-53ba-45cd-b8a7-b2978729d5e3",
+      "name": "Has Critical Fields?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "crit",
+              "leftValue": "={{ $json.hasCriticalFields }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "f893e2a9-b8fa-4921-aa66-c597f630b8f5",
+      "name": "AI Intent Analysis",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        40
+      ],
+      "parameters": {
+        "text": "=Lead notes: {{ $json.notes || \"(no notes provided)\" }}\nStated budget (INR): {{ $json.budget ?? \"not provided\" }}",
+        "schemaType": "fromAttributes",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "intent",
+              "type": "string",
+              "required": true,
+              "description": "Buying intent of the lead. Exactly one of: high, medium, low."
+            },
+            {
+              "name": "urgency",
+              "type": "string",
+              "required": true,
+              "description": "How soon the lead wants to buy. Exactly one of: high, medium, low."
+            },
+            {
+              "name": "summary",
+              "type": "string",
+              "required": true,
+              "description": "One short sentence (max 20 words) explaining the intent."
+            }
+          ]
+        },
+        "options": {
+          "systemPromptTemplate": "You are a B2B sales analyst. Read the lead notes and judge buying intent and urgency. Only use what is written; if notes are empty or vague, return low.\n\nExamples:\n- \"Board approved, want to sign the contract this week\" -> intent high, urgency high\n- \"Exploring options for next quarter, send a proposal\" -> intent medium, urgency low\n- \"Just curious about pricing\" -> intent low, urgency low\n\nRespond only with the requested fields."
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "04fdca0e-2e5d-4f80-bed9-68fab32afb45",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1200,
+        360
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "options": {
+          "reasoningEffort": "low"
+        }
+      }
+    },
+    {
+      "id": "90b3f2b2-4cc7-4480-aa7d-7f12322b567f",
+      "name": "Attach AI Insights to Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        40
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Put the AI result back onto the original lead (AI node replaces the item)\nconst lead = $('Normalize & Validate Lead').item.json;\nconst ai = ($json && $json.output) ? $json.output : null;\nconst norm = v => { const s = String(v || '').toLowerCase().trim(); return ['high', 'medium', 'low'].includes(s) ? s : 'unknown'; };\nconst intent = ai ? norm(ai.intent) : 'unknown';\nconst urgency = ai ? norm(ai.urgency) : 'unknown';\nreturn { json: {\n  ...lead,\n  aiIntent: intent,\n  aiUrgency: urgency,\n  aiSummary: ai ? String(ai.summary || '') : 'AI analysis unavailable',\n  aiHotSignal: intent === 'high' && urgency === 'high'\n} };"
+      }
+    },
+    {
+      "id": "f629a909-e65a-48af-aa47-fb87f4fa8e1e",
+      "name": "Classify Lead (Hot / Warm / Cold)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1680,
+        40
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "Hot",
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "combinator": "or",
+                "conditions": [
+                  {
+                    "id": "hot-budget",
+                    "leftValue": "={{ $json.budget ?? 0 }}",
+                    "rightValue": "={{ $('Classification Rules (Edit Here)').first().json.rule_hotBudget }}",
+                    "operator": {
+                      "type": "number",
+                      "operation": "gt"
+                    }
+                  },
+                  {
+                    "id": "hot-kw",
+                    "leftValue": "={{ $json.hasUrgentKeyword }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  },
+                  {
+                    "id": "hot-ai",
+                    "leftValue": "={{ $json.aiHotSignal }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "Warm",
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "warm-min",
+                    "leftValue": "={{ $json.budget ?? -1 }}",
+                    "rightValue": "={{ $('Classification Rules (Edit Here)').first().json.rule_warmBudget }}",
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  },
+                  {
+                    "id": "warm-max",
+                    "leftValue": "={{ $json.budget ?? -1 }}",
+                    "rightValue": "={{ $('Classification Rules (Edit Here)').first().json.rule_hotBudget }}",
+                    "operator": {
+                      "type": "number",
+                      "operation": "lte"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "Cold",
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "combinator": "or",
+                "conditions": [
+                  {
+                    "id": "cold-budget",
+                    "leftValue": "={{ $json.budget ?? -1 }}",
+                    "rightValue": "={{ $('Classification Rules (Edit Here)').first().json.rule_warmBudget }}",
+                    "operator": {
+                      "type": "number",
+                      "operation": "lt"
+                    }
+                  },
+                  {
+                    "id": "cold-status",
+                    "leftValue": "={{ $json.budgetStatus }}",
+                    "rightValue": "valid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEquals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Unmatched"
+        }
+      }
+    },
+    {
+      "id": "598835c7-05cd-4449-b0bc-fb944815c841",
+      "name": "Label: Hot",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1940,
+        -160
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cat-hot",
+              "name": "category",
+              "value": "Hot",
+              "type": "string"
+            },
+            {
+              "id": "why-hot",
+              "name": "categoryReason",
+              "value": "={{ [ ($json.budget ?? 0) > $('Classification Rules (Edit Here)').first().json.rule_hotBudget ? \"Budget above \" + $('Classification Rules (Edit Here)').first().json.rule_hotBudget : null, $json.hasUrgentKeyword ? \"Urgent keywords: \" + $json.matchedKeywords : null, $json.aiHotSignal ? \"AI: high intent + high urgency\" : null ].filter(Boolean).join(\"; \") }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "84219499-b03a-4333-a048-1c91637a780e",
+      "name": "Collect All Classified Leads",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2200,
+        80
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 4
+      }
+    },
+    {
+      "id": "a0ac8888-af87-4fc3-b6c4-0cccfa36c033",
+      "name": "Label: Warm",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1940,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cat-warm",
+              "name": "category",
+              "value": "Warm",
+              "type": "string"
+            },
+            {
+              "id": "why-warm",
+              "name": "categoryReason",
+              "value": "=Budget between {{ $('Classification Rules (Edit Here)').first().json.rule_warmBudget }} and {{ $('Classification Rules (Edit Here)').first().json.rule_hotBudget }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c1a7db52-c28f-4eae-8283-44338f9bfb41",
+      "name": "Label: Cold",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1940,
+        160
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cat-cold",
+              "name": "category",
+              "value": "Cold",
+              "type": "string"
+            },
+            {
+              "id": "why-cold",
+              "name": "categoryReason",
+              "value": "={{ $json.budgetStatus === \"missing\" ? \"Budget missing\" : $json.budgetStatus === \"invalid\" ? \"Budget invalid (\" + $json.budgetRaw + \")\" : \"Budget below \" + $('Classification Rules (Edit Here)').first().json.rule_warmBudget }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "87ef5ff4-53dd-4d6c-8c05-10a852cdeb1f",
+      "name": "Label: Cold (Invalid Data)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        340
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cat-inv",
+              "name": "category",
+              "value": "Cold",
+              "type": "string"
+            },
+            {
+              "id": "why-inv",
+              "name": "categoryReason",
+              "value": "=Missing critical fields: {{ $json.dataIssues }}",
+              "type": "string"
+            },
+            {
+              "id": "ai-inv",
+              "name": "aiIntent",
+              "value": "not analysed",
+              "type": "string"
+            },
+            {
+              "id": "aiu-inv",
+              "name": "aiUrgency",
+              "value": "not analysed",
+              "type": "string"
+            },
+            {
+              "id": "ais-inv",
+              "name": "aiSummary",
+              "value": "Skipped - lead failed validation",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "82058570-2296-45b8-b81e-5666d796c46d",
+      "name": "Calculate Lead Score (1-10)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Granular 1-10 score from several criteria (max 10 points)\nconst cfg = $('Classification Rules (Edit Here)').first().json;\nconst hot = Number(cfg.rule_hotBudget);\nconst warm = Number(cfg.rule_warmBudget);\n\nreturn $input.all().map(item => {\n  const l = item.json;\n  const parts = [];\n  let pts = 0;\n\n  // 1. Budget (0-4)\n  const b = typeof l.budget === 'number' ? l.budget : null;\n  let bp = 0;\n  if (b !== null) {\n    if (b >= hot * 2) bp = 4;\n    else if (b > hot) bp = 3;\n    else if (b >= (hot + warm) / 2) bp = 2;\n    else if (b >= warm) bp = 1;\n  }\n  pts += bp; parts.push('budget ' + bp + '/4');\n\n  // 2. Urgency keywords (0-2)\n  const kp = l.hasUrgentKeyword ? 2 : 0;\n  pts += kp; parts.push('keywords ' + kp + '/2');\n\n  // 3. AI intent (0-2)\n  const ap = l.aiIntent === 'high' ? 2 : (l.aiIntent === 'medium' ? 1 : 0);\n  pts += ap; parts.push('AI intent ' + ap + '/2');\n\n  // 4. Data completeness (0-2)\n  let dp = 0;\n  if (l.emailValid) dp += 0.5;\n  if (l.phoneValid) dp += 0.5;\n  if ((l.notes || '').length >= 10) dp += 1;\n  pts += dp; parts.push('data ' + dp + '/2');\n\n  const score = Math.max(1, Math.min(10, Math.round(pts)));\n  return { json: { ...l, leadScore: score, scoreBreakdown: parts.join(', '), classifiedAt: new Date().toISOString() } };\n});"
+      }
+    },
+    {
+      "id": "87e04888-e422-440e-90db-e20bfe0e28b3",
+      "name": "Save Lead to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2820,
+        -200
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Lead Classification - Classified Leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "schema": [],
+          "value": {}
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "b19cc100-8ce8-4311-ab19-86fea494c5f4",
+      "name": "Read All Saved Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3060,
+        -200
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Lead Classification - Classified Leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "e4e69f29-4d2f-4750-8fc5-c96382639dbc",
+      "name": "Clear Dashboard Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3300,
+        -200
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "clear",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Lead Classification - Classified Leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Dashboard"
+        },
+        "clear": "wholeSheet",
+        "keepFirstRow": false
+      },
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "a4c8e570-501e-425f-a19e-c6463ceabdbf",
+      "name": "Build Dashboard Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3540,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Count all leads ever saved, per category\nconst rows = $('Read All Saved Leads').all().map(i => i.json).filter(r => r['Lead ID']);\nconst total = rows.length;\nconst updated = new Date().toISOString();\nconst cats = ['Hot', 'Warm', 'Cold'];\nconst out = cats.map(c => {\n  const inCat = rows.filter(r => r.Category === c);\n  const scores = inCat.map(r => Number(r['Lead Score'])).filter(n => !Number.isNaN(n));\n  const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : '0';\n  return { json: { Category: c, 'Lead Count': inCat.length, 'Share %': total ? ((inCat.length / total) * 100).toFixed(1) : '0', 'Avg Score': avg, 'Last Updated': updated } };\n});\nconst allScores = rows.map(r => Number(r['Lead Score'])).filter(n => !Number.isNaN(n));\nout.push({ json: { Category: 'TOTAL', 'Lead Count': total, 'Share %': total ? '100' : '0', 'Avg Score': allScores.length ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(1) : '0', 'Last Updated': updated } });\nreturn out;"
+      }
+    },
+    {
+      "id": "07c99722-2dc3-42f1-984f-665d1229c117",
+      "name": "Write Dashboard Summary",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3780,
+        -200
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Lead Classification - Classified Leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Dashboard"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "schema": [
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lead Count",
+              "displayName": "Lead Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Share %",
+              "displayName": "Share %",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Avg Score",
+              "displayName": "Avg Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Last Updated",
+              "displayName": "Last Updated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "b76d415c-374a-4ffe-925a-8bbffba466f5",
+      "name": "Is Hot Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2700,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-hot",
+              "leftValue": "={{ $json.category }}",
+              "rightValue": "Hot",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "189bcca7-7e2a-4acd-bc95-85bc864c601b",
+      "name": "Email Hot Lead Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2940,
+        200
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Classification Rules (Edit Here)').first().json.rule_alertEmail }}",
+        "subject": "=🔥 Hot lead: {{ $json.name }} (score {{ $json.leadScore }}/10)",
+        "emailType": "html",
+        "message": "=<h2>🔥 New Hot Lead</h2><table cellpadding=\"6\" style=\"border-collapse:collapse;font-family:Arial\"><tr><td><b>Name</b></td><td>{{ $json.name }}</td></tr><tr><td><b>Email</b></td><td>{{ $json.email }}</td></tr><tr><td><b>Phone</b></td><td>{{ $json.phone }}</td></tr><tr><td><b>Budget</b></td><td>₹{{ $json.budget ?? \"not given\" }}</td></tr><tr><td><b>Lead score</b></td><td>{{ $json.leadScore }}/10 ({{ $json.scoreBreakdown }})</td></tr><tr><td><b>Why Hot</b></td><td>{{ $json.categoryReason }}</td></tr><tr><td><b>AI read</b></td><td>{{ $json.aiIntent }} intent, {{ $json.aiUrgency }} urgency – {{ $json.aiSummary }}</td></tr><tr><td><b>Notes</b></td><td>{{ $json.notes }}</td></tr></table><p>Follow up within the hour.</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "53a70b85-8cb7-4b3b-9aac-2a9ffabebabe",
+      "name": "Format Sheet Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2580,
+        -200
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "Lead ID",
+              "type": "string",
+              "value": "={{ $json.leadId }}"
+            },
+            {
+              "id": "c2",
+              "name": "Received At",
+              "type": "string",
+              "value": "={{ $json.receivedAt }}"
+            },
+            {
+              "id": "c3",
+              "name": "Name",
+              "type": "string",
+              "value": "={{ $json.name || '(missing)' }}"
+            },
+            {
+              "id": "c4",
+              "name": "Email",
+              "type": "string",
+              "value": "={{ $json.email || '(missing)' }}"
+            },
+            {
+              "id": "c5",
+              "name": "Phone",
+              "type": "string",
+              "value": "={{ $json.phone || '(missing)' }}"
+            },
+            {
+              "id": "c6",
+              "name": "Budget",
+              "type": "string",
+              "value": "={{ $json.budget ?? '' }}"
+            },
+            {
+              "id": "c7",
+              "name": "Budget Status",
+              "type": "string",
+              "value": "={{ $json.budgetStatus }}"
+            },
+            {
+              "id": "c8",
+              "name": "Notes",
+              "type": "string",
+              "value": "={{ $json.notes }}"
+            },
+            {
+              "id": "c9",
+              "name": "Category",
+              "type": "string",
+              "value": "={{ $json.category }}"
+            },
+            {
+              "id": "c10",
+              "name": "Lead Score",
+              "type": "number",
+              "value": "={{ $json.leadScore }}"
+            },
+            {
+              "id": "c11",
+              "name": "Reason",
+              "type": "string",
+              "value": "={{ $json.categoryReason }}"
+            },
+            {
+              "id": "c12",
+              "name": "AI Intent",
+              "type": "string",
+              "value": "={{ $json.aiIntent }}"
+            },
+            {
+              "id": "c13",
+              "name": "AI Urgency",
+              "type": "string",
+              "value": "={{ $json.aiUrgency }}"
+            },
+            {
+              "id": "c14",
+              "name": "AI Summary",
+              "type": "string",
+              "value": "={{ $json.aiSummary }}"
+            },
+            {
+              "id": "c15",
+              "name": "Keywords Matched",
+              "type": "string",
+              "value": "={{ $json.matchedKeywords }}"
+            },
+            {
+              "id": "c16",
+              "name": "Data Issues",
+              "type": "string",
+              "value": "={{ $json.dataIssues }}"
+            },
+            {
+              "id": "c17",
+              "name": "Score Breakdown",
+              "type": "string",
+              "value": "={{ $json.scoreBreakdown }}"
+            },
+            {
+              "id": "c18",
+              "name": "Source",
+              "type": "string",
+              "value": "={{ $json.source }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "mode": "manual"
+      }
+    }
+  ],
+  "connections": {
+    "Receive Lead (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Classification Rules (Edit Here)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classification Rules (Edit Here)": {
+      "main": [
+        [
+          {
+            "node": "Normalize & Validate Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test with Sample Leads": {
+      "main": [
+        [
+          {
+            "node": "Sample Test Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample Test Leads": {
+      "main": [
+        [
+          {
+            "node": "Classification Rules (Edit Here)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize & Validate Lead": {
+      "main": [
+        [
+          {
+            "node": "Has Critical Fields?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Critical Fields?": {
+      "main": [
+        [
+          {
+            "node": "AI Intent Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label: Cold (Invalid Data)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Intent Analysis": {
+      "main": [
+        [
+          {
+            "node": "Attach AI Insights to Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Intent Analysis",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach AI Insights to Lead": {
+      "main": [
+        [
+          {
+            "node": "Classify Lead (Hot / Warm / Cold)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Lead (Hot / Warm / Cold)": {
+      "main": [
+        [
+          {
+            "node": "Label: Hot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label: Warm",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label: Cold",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label: Cold",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label: Hot": {
+      "main": [
+        [
+          {
+            "node": "Collect All Classified Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect All Classified Leads": {
+      "main": [
+        [
+          {
+            "node": "Calculate Lead Score (1-10)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label: Warm": {
+      "main": [
+        [
+          {
+            "node": "Collect All Classified Leads",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Label: Cold": {
+      "main": [
+        [
+          {
+            "node": "Collect All Classified Leads",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Label: Cold (Invalid Data)": {
+      "main": [
+        [
+          {
+            "node": "Collect All Classified Leads",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Calculate Lead Score (1-10)": {
+      "main": [
+        [
+          {
+            "node": "Is Hot Lead?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Format Sheet Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Lead to Google Sheet": {
+      "main": [
+        [
+          {
+            "node": "Read All Saved Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All Saved Leads": {
+      "main": [
+        [
+          {
+            "node": "Clear Dashboard Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear Dashboard Tab": {
+      "main": [
+        [
+          {
+            "node": "Build Dashboard Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Dashboard Summary": {
+      "main": [
+        [
+          {
+            "node": "Write Dashboard Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Hot Lead?": {
+      "main": [
+        [
+          {
+            "node": "Email Hot Lead Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Sheet Row": {
+      "main": [
+        [
+          {
+            "node": "Save Lead to Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [],
+  "nodeGroups": [
+    {
+      "id": "c3b50675-0245-43ed-9914-e79540bf9c55",
+      "name": "1. Intake & Validation",
+      "nodeNames": [
+        "Classification Rules (Edit Here)",
+        "Normalize & Validate Lead"
+      ],
+      "description": "Loads editable thresholds/keywords, then cleans each lead and flags missing or invalid fields."
+    },
+    {
+      "id": "e42a825f-af84-4e8f-b69d-8d479c69e87a",
+      "name": "2. Classification (IF + Switch + AI)",
+      "nodeNames": [
+        "Has Critical Fields?",
+        "AI Intent Analysis",
+        "OpenAI Chat Model",
+        "Attach AI Insights to Lead",
+        "Classify Lead (Hot / Warm / Cold)",
+        "Label: Hot",
+        "Label: Warm",
+        "Label: Cold",
+        "Label: Cold (Invalid Data)",
+        "Collect All Classified Leads"
+      ],
+      "description": "IF drops invalid leads to Cold; AI reads notes; Switch applies Hot/Warm/Cold rules."
+    },
+    {
+      "id": "13675ae2-820f-48f5-991d-cc3a9c14a841",
+      "name": "3. Score, Store, Report & Alert",
+      "nodeNames": [
+        "Calculate Lead Score (1-10)",
+        "Format Sheet Row",
+        "Save Lead to Google Sheet",
+        "Read All Saved Leads",
+        "Clear Dashboard Tab",
+        "Build Dashboard Summary",
+        "Write Dashboard Summary",
+        "Is Hot Lead?",
+        "Email Hot Lead Alert"
+      ],
+      "description": "Scores 1-10, saves to the Leads tab, rebuilds the Dashboard counts and emails Hot leads."
+    }
+  ]
+}

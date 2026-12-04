@@ -1,0 +1,720 @@
+{
+  "name": "Job Listing Tracker – Daily Sheet + Email",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "85a04ec8-9532-45b8-a2e8-df0a68d586b9",
+      "name": "Every Morning 8 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "searches",
+              "name": "searches",
+              "type": "array",
+              "value": "={{ [ { \"query\": \"n8n automation jobs in Pune, India\", \"country\": \"in\" }, { \"query\": \"business analyst jobs in Pune, India\", \"country\": \"in\" }, { \"query\": \"n8n automation jobs in Dubai, UAE\", \"country\": \"ae\" }, { \"query\": \"business analyst jobs in Dubai, UAE\", \"country\": \"ae\" }, { \"query\": \"business analyst jobs in Mumbai, India\", \"country\": \"in\" } ] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0a4dda23-39f3-45ec-b072-9a5c0a433383",
+      "name": "Job Searches",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        288,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "searches",
+        "options": {}
+      },
+      "id": "8281711a-9347-439d-921f-4fd2d85f0695",
+      "name": "One Item Per Search",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        512,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://jsearch.p.rapidapi.com/search-v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $json.query }}"
+            },
+            {
+              "name": "country",
+              "value": "={{ $json.country }}"
+            },
+            {
+              "name": "page",
+              "value": "1"
+            },
+            {
+              "name": "num_pages",
+              "value": "1"
+            },
+            {
+              "name": "date_posted",
+              "value": "3days"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1500
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "668bf8b4-cfc5-440c-87db-049084c463bc",
+      "name": "Search Job Boards (JSearch)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        736,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "JSearch RapidAPI Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data.jobs",
+        "options": {}
+      },
+      "id": "2934b3d8-4c4a-4575-9d2f-f6766006cfe5",
+      "name": "One Item Per Job (JSearch)",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "Date Found",
+              "type": "string",
+              "value": "={{ $now.toFormat(\"yyyy-MM-dd\") }}"
+            },
+            {
+              "id": "f2",
+              "name": "Job Title",
+              "type": "string",
+              "value": "={{ $json.job_title || \"\" }}"
+            },
+            {
+              "id": "f3",
+              "name": "Company",
+              "type": "string",
+              "value": "={{ $json.employer_name || \"\" }}"
+            },
+            {
+              "id": "f4",
+              "name": "Location",
+              "type": "string",
+              "value": "={{ [$json.job_city, $json.job_country].filter(Boolean).join(\", \") || ($json.job_is_remote ? \"Remote\" : \"\") }}"
+            },
+            {
+              "id": "f5",
+              "name": "Source",
+              "type": "string",
+              "value": "={{ $json.job_publisher || \"JSearch\" }}"
+            },
+            {
+              "id": "f6",
+              "name": "Posted",
+              "type": "string",
+              "value": "={{ ($json.job_posted_at_datetime_utc || \"\").slice(0, 10) }}"
+            },
+            {
+              "id": "f7",
+              "name": "Apply Link",
+              "type": "string",
+              "value": "={{ $json.job_apply_link || \"\" }}"
+            },
+            {
+              "id": "f8",
+              "name": "Search",
+              "type": "string",
+              "value": "={{ $(\"One Item Per Search\").item.json.query }}"
+            },
+            {
+              "id": "f9",
+              "name": "Job Key",
+              "type": "string",
+              "value": "={{ (($json.job_title || \"\") + \"|\" + ($json.employer_name || \"\")).toLowerCase().replace(/[^a-z0-9|]/g, \"\") }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "262f85cc-f85c-400e-875d-cfb28d9b2cc5",
+      "name": "Clean JSearch Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1184,
+        304
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "33c47320-b710-4cb2-b513-ae75b8105174",
+      "name": "Combine All Boards",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        816,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://remotive.com/api/remote-jobs",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "search",
+              "value": "n8n"
+            },
+            {
+              "name": "limit",
+              "value": "50"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f2404764-de82-4929-8a89-38851b3391b0",
+      "name": "Search Remotive (Remote n8n Jobs)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        288,
+        496
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "jobs",
+        "options": {}
+      },
+      "id": "12f6d1ea-8940-4b65-a636-becde2d9db4b",
+      "name": "One Item Per Job (Remotive)",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        512,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "Date Found",
+              "type": "string",
+              "value": "={{ $now.toFormat(\"yyyy-MM-dd\") }}"
+            },
+            {
+              "id": "r2",
+              "name": "Job Title",
+              "type": "string",
+              "value": "={{ $json.title || \"\" }}"
+            },
+            {
+              "id": "r3",
+              "name": "Company",
+              "type": "string",
+              "value": "={{ $json.company_name || \"\" }}"
+            },
+            {
+              "id": "r4",
+              "name": "Location",
+              "type": "string",
+              "value": "={{ \"Remote – \" + ($json.candidate_required_location || \"Anywhere\") }}"
+            },
+            {
+              "id": "r5",
+              "name": "Source",
+              "type": "string",
+              "value": "Remotive"
+            },
+            {
+              "id": "r6",
+              "name": "Posted",
+              "type": "string",
+              "value": "={{ ($json.publication_date || \"\").slice(0, 10) }}"
+            },
+            {
+              "id": "r7",
+              "name": "Apply Link",
+              "type": "string",
+              "value": "={{ $json.url || \"\" }}"
+            },
+            {
+              "id": "r8",
+              "name": "Search",
+              "type": "string",
+              "value": "n8n (remote)"
+            },
+            {
+              "id": "r9",
+              "name": "Job Key",
+              "type": "string",
+              "value": "={{ (($json.title || \"\") + \"|\" + ($json.company_name || \"\")).toLowerCase().replace(/[^a-z0-9|]/g, \"\") }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2055237d-8d14-4e0c-a30d-fba99ecb01d7",
+      "name": "Clean Remotive Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        736,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "Job Key",
+        "options": {}
+      },
+      "id": "d7014220-c74a-4268-b555-75d7d93d0f90",
+      "name": "Remove Same-Day Duplicates",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json[\"Job Key\"] }}",
+        "options": {
+          "scope": "workflow",
+          "historySize": 10000
+        }
+      },
+      "id": "5b90f516-9a66-4b6b-bd59-967f24bd653e",
+      "name": "Skip Jobs Already Tracked",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1264,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Job Tracker"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Jobs"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "schema": []
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "id": "a0364473-74d2-4b56-b533-0ce5785db82e",
+      "name": "Add New Jobs to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1344,
+        112
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "jobs",
+        "options": {}
+      },
+      "id": "29a83ec6-97c7-4042-bd45-129ede9b8a73",
+      "name": "Collect Jobs for Email",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "your-email@example.com",
+        "subject": "={{ $json.jobs.length }} new job listings – {{ $now.toFormat(\"dd MMM yyyy\") }}",
+        "message": "={{ \"<h2>\" + $json.jobs.length + \" new jobs found today</h2>\" + \"<table border=1 cellpadding=6 cellspacing=0 style=border-collapse:collapse;font-family:Arial;font-size:13px>\" + \"<tr style=background:#f0f0f0><th>Job Title</th><th>Company</th><th>Location</th><th>Source</th><th>Posted</th><th>Link</th></tr>\" + $json.jobs.map(j => \"<tr><td>\" + j[\"Job Title\"] + \"</td><td>\" + j[\"Company\"] + \"</td><td>\" + j[\"Location\"] + \"</td><td>\" + j[\"Source\"] + \"</td><td>\" + j[\"Posted\"] + \"</td><td><a href=\\\"\" + j[\"Apply Link\"] + \"\\\">Apply</a></td></tr>\").join(\"\") + \"</table><p>All jobs are also saved in your Job Tracker Google Sheet.</p>\" }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "964bf0b9-dbe8-4fcc-8899-46c7d8c32b69",
+      "name": "Email Daily Job Digest",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        560
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Setup (one time)\n1. **JSearch key**: sign up free at rapidapi.com → subscribe to *JSearch* (free plan). Open **Search Job Boards (JSearch)** → Credential → *Header Auth*: Name `X-RapidAPI-Key`, Value = your key.\n2. **Sheet**: create a blank Google Sheet (tab named **Jobs**) and pick it in **Add New Jobs to Sheet**. Headers are written on the first run.\n3. **Email**: put your address in **Email Daily Job Digest**.\n4. **Searches**: edit the list in **Job Searches** to change roles/cities.\n\nDuplicates are removed within a run (same title+company on several boards) and across days (jobs already emailed are skipped). No new jobs = no email.",
+        "height": 240,
+        "width": 656,
+        "color": 4
+      },
+      "id": "103796f4-7e71-439c-8c5e-e3f4fa15f060",
+      "name": "Sticky Note 21a396bf",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1376,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "rel1",
+              "leftValue": "={{ /n8n|automation|workflow|no-?code|low-?code|zapier|integration|business analyst/i.test($json[\"Job Title\"]) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "id": "236ace45-35aa-419a-8314-0e9494529b1f",
+      "name": "Keep Relevant Remote Jobs",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        960,
+        496
+      ]
+    }
+  ],
+  "connections": {
+    "Every Morning 8 AM": {
+      "main": [
+        [
+          {
+            "node": "Job Searches",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Search Remotive (Remote n8n Jobs)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Job Searches": {
+      "main": [
+        [
+          {
+            "node": "One Item Per Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Item Per Search": {
+      "main": [
+        [
+          {
+            "node": "Search Job Boards (JSearch)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Job Boards (JSearch)": {
+      "main": [
+        [
+          {
+            "node": "One Item Per Job (JSearch)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Item Per Job (JSearch)": {
+      "main": [
+        [
+          {
+            "node": "Clean JSearch Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean JSearch Fields": {
+      "main": [
+        [
+          {
+            "node": "Combine All Boards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine All Boards": {
+      "main": [
+        [
+          {
+            "node": "Remove Same-Day Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Remotive (Remote n8n Jobs)": {
+      "main": [
+        [
+          {
+            "node": "One Item Per Job (Remotive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Item Per Job (Remotive)": {
+      "main": [
+        [
+          {
+            "node": "Clean Remotive Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Same-Day Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Skip Jobs Already Tracked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Jobs Already Tracked": {
+      "main": [
+        [
+          {
+            "node": "Add New Jobs to Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Collect Jobs for Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Jobs for Email": {
+      "main": [
+        [
+          {
+            "node": "Email Daily Job Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Remotive Fields": {
+      "main": [
+        [
+          {
+            "node": "Keep Relevant Remote Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Relevant Remote Jobs": {
+      "main": [
+        [
+          {
+            "node": "Combine All Boards",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [],
+  "nodeGroups": [
+    {
+      "id": "86f390dd-f7c6-4119-8831-f6b6bd121548",
+      "name": "Job boards via JSearch",
+      "nodeNames": [
+        "Job Searches",
+        "One Item Per Search",
+        "Search Job Boards (JSearch)",
+        "One Item Per Job (JSearch)",
+        "Clean JSearch Fields"
+      ],
+      "description": "Searches LinkedIn, Indeed, Naukri, Bayt etc. (via Google for Jobs) for each role + city and cleans the results"
+    },
+    {
+      "id": "8952743f-77de-49f7-9cae-0b3d33ee6501",
+      "name": "Remote jobs via Remotive",
+      "nodeNames": [
+        "Search Remotive (Remote n8n Jobs)",
+        "One Item Per Job (Remotive)",
+        "Clean Remotive Fields",
+        "Keep Relevant Remote Jobs"
+      ],
+      "description": "Pulls remote n8n jobs from Remotive, cleans them, and keeps only automation / BA titles"
+    },
+    {
+      "id": "9c0dd629-7a75-441f-b6be-87d79ed9a35d",
+      "name": "Remove duplicates",
+      "nodeNames": [
+        "Combine All Boards",
+        "Remove Same-Day Duplicates",
+        "Skip Jobs Already Tracked"
+      ],
+      "description": "Merges both sources, then drops same-day repeats and any job seen on an earlier day"
+    },
+    {
+      "id": "d5da2b59-7630-4757-9e79-9be42e342b32",
+      "name": "Save to Google Sheet",
+      "nodeNames": [
+        "Add New Jobs to Sheet"
+      ],
+      "description": "Appends each new job as a row in the Job Tracker sheet"
+    },
+    {
+      "id": "69b7cc77-d657-480b-b6ce-eb74f4951945",
+      "name": "Daily email",
+      "nodeNames": [
+        "Collect Jobs for Email",
+        "Email Daily Job Digest"
+      ],
+      "description": "Bundles the new jobs into one HTML table and emails it"
+    }
+  ]
+}

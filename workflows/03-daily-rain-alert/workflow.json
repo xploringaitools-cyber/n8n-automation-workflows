@@ -1,0 +1,605 @@
+{
+  "name": "Weather Alert - Daily Rain Notification",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "f1067d34-e2ea-4197-b162-6d59b5711906",
+      "name": "Every Day at 7 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Add or remove cities here. Each city gets its own check and its own alert.\nconst cities = ['Pune,IN', 'Mumbai,IN', 'Bengaluru,IN'];\nreturn cities.map(function (c) { return { json: { city: c } }; });"
+      },
+      "id": "5153e4c6-9032-434a-b4fa-d045c83f6077",
+      "name": "City List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.openweathermap.org/data/2.5/forecast",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openWeatherMapApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.city }}"
+            },
+            {
+              "name": "units",
+              "value": "metric"
+            },
+            {
+              "name": "cnt",
+              "value": "8"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "55b6bd23-7aae-4429-ae06-4633c9ff9805",
+      "name": "Get 24h Forecast (OpenWeatherMap)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        112
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "openWeatherMapApi": {
+          "name": "OpenWeatherMap account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.open-meteo.com/v1/forecast",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "latitude",
+              "value": "={{ $json.city.coord.lat }}"
+            },
+            {
+              "name": "longitude",
+              "value": "={{ $json.city.coord.lon }}"
+            },
+            {
+              "name": "daily",
+              "value": "uv_index_max"
+            },
+            {
+              "name": "timezone",
+              "value": "auto"
+            },
+            {
+              "name": "forecast_days",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "dc4c6540-1a06-4f28-ab2b-67c0c78e5c16",
+      "name": "Get UV Index (Open-Meteo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        736,
+        96
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Turns the raw API response into clean fields and decides whether rain is expected.\nconst fc = $('Get 24h Forecast (OpenWeatherMap)').item.json;\nconst uvData = $json;\nconst RAIN_WORDS = ['rain', 'drizzle', 'thunderstorm', 'shower'];\nconst slots = fc.list || [];\n\nfunction when(ts) {\n  return new Date(ts * 1000).toLocaleString('en-IN', {\n    timeZone: 'Asia/Kolkata', weekday: 'short', hour: 'numeric', minute: '2-digit'\n  });\n}\nfunction weatherText(s) {\n  const w = (s.weather && s.weather[0]) || {};\n  return ((w.main || '') + ' ' + (w.description || '')).toLowerCase();\n}\nfunction round1(n) { return Math.round(n * 10) / 10; }\n\nconst rainSlots = slots.filter(function (s) {\n  const t = weatherText(s);\n  return RAIN_WORDS.some(function (k) { return t.indexOf(k) !== -1; });\n});\n\nconst nowSlot = slots[0] || { main: {}, weather: [{}], wind: {} };\nconst temps = slots.map(function (s) { return s.main.temp; });\nconst maxPop = slots.reduce(function (m, s) { return Math.max(m, s.pop || 0); }, 0);\nconst uvMax = uvData && uvData.daily && uvData.daily.uv_index_max ? uvData.daily.uv_index_max[0] : null;\n\nconst rainWindows = rainSlots.map(function (s) {\n  return when(s.dt) + ' - ' + s.weather[0].description + ' (' + Math.round((s.pop || 0) * 100) + '% chance)';\n}).join('<br>');\n\nreturn {\n  json: {\n    checked_at: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),\n    city: fc.city ? fc.city.name + ', ' + fc.city.country : 'Unknown',\n    status: 'OK',\n    will_rain: rainSlots.length > 0,\n    current_condition: nowSlot.weather[0].description || 'n/a',\n    rain_condition: rainSlots.length ? rainSlots[0].weather[0].description : '',\n    first_rain_at: rainSlots.length ? when(rainSlots[0].dt) : '',\n    rain_windows: rainWindows,\n    rain_chance_pct: Math.round(maxPop * 100),\n    temp_now_c: round1(nowSlot.main.temp),\n    feels_like_c: round1(nowSlot.main.feels_like),\n    temp_min_c: temps.length ? round1(Math.min.apply(null, temps)) : null,\n    temp_max_c: temps.length ? round1(Math.max.apply(null, temps)) : null,\n    humidity_pct: nowSlot.main.humidity,\n    wind_kmh: nowSlot.wind && nowSlot.wind.speed != null ? round1(nowSlot.wind.speed * 3.6) : null,\n    uv_index: uvMax != null ? uvMax : 'n/a',\n    error: ''\n  }\n};"
+      },
+      "id": "8cb88465-6a2f-46fb-bf88-62367092f1b0",
+      "name": "Parse Weather Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.will_rain }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e1f7fe21-6464-453b-a154-d386b645953e",
+      "name": "Rain Expected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1264,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "your-email@example.com",
+        "subject": "=☔ Rain Alert: {{ $json.city }} - {{ $json.rain_condition }} expected from {{ $json.first_rain_at }}",
+        "message": "=<div style=\"font-family:Arial,sans-serif;max-width:560px\"><h2>☔ Rain expected in {{ $json.city }}</h2><p><b>{{ $json.rain_condition }}</b> expected from around <b>{{ $json.first_rain_at }}</b> (up to {{ $json.rain_chance_pct }}% chance).</p><table cellpadding=\"6\" style=\"border-collapse:collapse\"><tr><td>🌤️ Current condition</td><td><b>{{ $json.current_condition }}</b></td></tr><tr><td>🌡️ Temperature now</td><td><b>{{ $json.temp_now_c }}°C</b> (feels like {{ $json.feels_like_c }}°C)</td></tr><tr><td>📈 Next 24h range</td><td>{{ $json.temp_min_c }}°C to {{ $json.temp_max_c }}°C</td></tr><tr><td>💧 Humidity</td><td>{{ $json.humidity_pct }}%</td></tr><tr><td>💨 Wind</td><td>{{ $json.wind_kmh }} km/h</td></tr><tr><td>☀️ UV index (max today)</td><td>{{ $json.uv_index }}</td></tr></table><p><b>Rain windows in the next 24 hours:</b><br>{{ $json.rain_windows }}</p><p>Carry an umbrella! ☂️</p><p style=\"color:#999;font-size:12px\">Checked at {{ $json.checked_at }} IST by n8n</p></div>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "179db635-626b-491a-b00c-867658e8dda4",
+      "name": "Send Rain Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1488,
+        48
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "2e6b68a6-7923-44b1-b4d0-9484ec36f42b",
+      "name": "No Rain - No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1488,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Weather Log"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "checked_at": "={{ $json.checked_at }}",
+            "city": "={{ $json.city }}",
+            "condition": "={{ $json.current_condition ?? \"\" }}",
+            "error": "={{ $json.error ?? \"\" }}",
+            "humidity_pct": "={{ $json.humidity_pct ?? \"\" }}",
+            "rain_chance_pct": "={{ $json.rain_chance_pct ?? \"\" }}",
+            "rain_condition": "={{ $json.rain_condition ?? \"\" }}",
+            "status": "={{ $json.status }}",
+            "temp_max_c": "={{ $json.temp_max_c ?? \"\" }}",
+            "temp_min_c": "={{ $json.temp_min_c ?? \"\" }}",
+            "temp_now_c": "={{ $json.temp_now_c ?? \"\" }}",
+            "uv_index": "={{ $json.uv_index ?? \"\" }}",
+            "will_rain": "={{ $json.will_rain }}",
+            "wind_kmh": "={{ $json.wind_kmh ?? \"\" }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "checked_at",
+              "displayName": "checked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "city",
+              "displayName": "city",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "will_rain",
+              "displayName": "will_rain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "condition",
+              "displayName": "condition",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rain_condition",
+              "displayName": "rain_condition",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "temp_now_c",
+              "displayName": "temp_now_c",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "temp_min_c",
+              "displayName": "temp_min_c",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "temp_max_c",
+              "displayName": "temp_max_c",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "humidity_pct",
+              "displayName": "humidity_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wind_kmh",
+              "displayName": "wind_kmh",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "uv_index",
+              "displayName": "uv_index",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rain_chance_pct",
+              "displayName": "rain_chance_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "0abf4f71-7c36-4bec-98e7-1ed1ec5c5a6f",
+      "name": "Log Weather Check",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1360,
+        112
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "checked_at",
+              "value": "={{ $now.setZone('Asia/Kolkata').toFormat('d/M/yyyy, h:mm:ss a') }}",
+              "type": "string"
+            },
+            {
+              "id": "e2",
+              "name": "city",
+              "value": "={{ $('City List').item.json.city }}",
+              "type": "string"
+            },
+            {
+              "id": "e3",
+              "name": "status",
+              "value": "API_ERROR",
+              "type": "string"
+            },
+            {
+              "id": "e4",
+              "name": "will_rain",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "e5",
+              "name": "error",
+              "value": "={{ $json.error?.message || $json.error?.description || $json.error || 'Unknown error' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b6da8979-d8d7-452a-a2e9-cf0ffdde82dd",
+      "name": "Format API Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        832,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "your-email@example.com",
+        "subject": "=⚠️ Weather check failed for {{ $json.city }}",
+        "message": "=<p>The weather check for <b>{{ $json.city }}</b> failed at {{ $json.checked_at }} IST.</p><p><b>Error:</b> {{ $json.error }}</p><p>Common causes: invalid or not-yet-active API key (401), wrong city name (404), or a network timeout. The other cities were still checked.</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "1bb8b80d-da84-49b0-8b46-5f712bd8dd3d",
+      "name": "Send API Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1360,
+        304
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ⚙️ SETUP\n\n### 1️⃣ Cities\nEdit the list in **City List** (format: `City,CountryCode`).\n\n### 2️⃣ OpenWeatherMap\nUses your **OpenWeatherMap account** credential. New free keys can take up to 2 hours to activate (401 error until then).\n\n### 3️⃣ Google Sheet log\nCreate a sheet named **Weather Log** with these headers in row 1 of **Sheet1**:\n`checked_at | city | status | will_rain | condition | rain_condition | temp_now_c | temp_min_c | temp_max_c | humidity_pct | wind_kmh | uv_index | rain_chance_pct | error`\nThen pick it in **Log Weather Check**.\n\n### 4️⃣ Test\nClick **Test workflow**. Rain cities get an email, dry cities get nothing, every city gets a row in the sheet.\n\n### 5️⃣ Go live\nPublish the workflow. Runs daily at **7:00 AM**.",
+        "height": 560,
+        "width": 520,
+        "color": 4
+      },
+      "id": "942a5597-0239-4fd8-9a55-c42fe7f3fb1d",
+      "name": "Sticky Note 2435c99f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -448,
+        -336
+      ]
+    }
+  ],
+  "connections": {
+    "Every Day at 7 AM": {
+      "main": [
+        [
+          {
+            "node": "City List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "City List": {
+      "main": [
+        [
+          {
+            "node": "Get 24h Forecast (OpenWeatherMap)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get 24h Forecast (OpenWeatherMap)": {
+      "main": [
+        [
+          {
+            "node": "Get UV Index (Open-Meteo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format API Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get UV Index (Open-Meteo)": {
+      "main": [
+        [
+          {
+            "node": "Parse Weather Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Weather Data": {
+      "main": [
+        [
+          {
+            "node": "Rain Expected?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Weather Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rain Expected?": {
+      "main": [
+        [
+          {
+            "node": "Send Rain Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Rain - No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format API Error": {
+      "main": [
+        [
+          {
+            "node": "Send API Error Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Weather Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [],
+  "nodeGroups": [
+    {
+      "id": "0e3fa74d-cfd3-40e3-b097-8fa01d887641",
+      "name": "Rain alert",
+      "nodeNames": [
+        "Rain Expected?",
+        "Send Rain Alert",
+        "No Rain - No Alert"
+      ],
+      "description": "Emails an alert only for cities where rain, drizzle or thunderstorm is forecast; otherwise ends quietly"
+    },
+    {
+      "id": "ff099b81-6497-42bf-903d-c25bb0ca1f80",
+      "name": "Parse weather",
+      "nodeNames": [
+        "Get UV Index (Open-Meteo)",
+        "Parse Weather Data"
+      ],
+      "description": "Adds the UV index (Open-Meteo) and turns the 24h forecast into clean fields, flagging rain"
+    }
+  ]
+}
